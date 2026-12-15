@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.camera.core.CameraSelector
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,10 +29,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
@@ -59,6 +63,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun CameraPermission(modifier: Modifier = Modifier) {
+
 
     // 宣告權限狀態
     val cameraPermissionState = rememberPermissionState(
@@ -158,12 +163,29 @@ fun CameraPreview() {
     // (Activity / Fragment / NavBackStackEntry)
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    // 影像分析結果
+    var msg by remember { mutableStateOf("") }
+
     // 建立相機控制器，並以context 與 lifecycleOwner 為 key
     val cameraController = remember(context, lifecycleOwner) {
         // 創建 CameraX 的相機控制器（Controller）
         LifecycleCameraController(context).apply {
             // 切換為前置鏡頭，後置鏡頭為 CameraSelector.DEFAULT_BACK_CAMERA
             cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
+            // 處理即時影像分析：為相機控制器設定一個影像分析器
+            setImageAnalysisAnalyzer(
+                // 指定影像分析的執行緒（Executor）為 Android 主執行緒
+                // 若寫入較耗時的演算法，建議改用 Executors.newSingleThreadExecutor() 在背景處理
+                ContextCompat.getMainExecutor(context)
+            ) { imageProxy ->  //相機傳給你的影格資料包
+                msg = "解析度: ${imageProxy.width} x ${imageProxy.height}"
+                msg += "；旋轉角度： ${imageProxy.imageInfo.rotationDegrees}"
+
+                // CameraX 內部的圖片緩衝區（Buffer）空間有限（通常只有 1~2 幀）。
+                // 釋放這幀影像資源，才會再傳送新影格過來分析
+                imageProxy.close()
+            }
+
         }
     }
 
@@ -173,6 +195,9 @@ fun CameraPreview() {
         cameraController.bindToLifecycle(lifecycleOwner)
 
         onDispose {
+            // 移除目前在相機控制器上設定的影像分析器，並停止發送影像影格
+            cameraController.clearImageAnalysisAnalyzer()
+
             // 當 CameraPreview 離開 Compose UI 樹時，主動解除綁定與釋放資源
             cameraController.unbind()
         }
@@ -189,6 +214,20 @@ fun CameraPreview() {
             },
             modifier = Modifier.fillMaxSize()
         )
+
+        // 顯示分析結果
+        if (msg.isNotEmpty()) {
+            Text(
+                text = msg,
+                color = Color.White,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .padding(16.dp)
+                    .background(Color(0x4a1D1B20))
+                    .padding(12.dp)
+            )
+        }
+
     }
 
 }
