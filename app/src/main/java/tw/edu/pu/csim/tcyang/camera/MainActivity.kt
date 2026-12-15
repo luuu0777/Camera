@@ -7,7 +7,11 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.camera.core.CameraSelector
+import androidx.camera.view.LifecycleCameraController
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
@@ -47,6 +54,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
 
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -74,7 +82,8 @@ fun CameraPermission(modifier: Modifier = Modifier) {
         when {
             // 情況 A：已授權
             cameraPermissionState.status.isGranted -> {
-                Text("✅ 權限已允許，可以使用相機！")
+                // Text("✅ 權限已允許，可以使用相機！")
+                CameraPreview()
             }
 
             // 情況 B：使用者點過拒絕 (Rationale = true)
@@ -140,5 +149,49 @@ fun CameraPermission(modifier: Modifier = Modifier) {
     }
 
 }
+
+@Composable
+fun CameraPreview() {
+    val context = LocalContext.current
+
+    // 取得當前 Composable 的生命週期擁有者
+    // (Activity / Fragment / NavBackStackEntry)
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // 建立相機控制器，並以context 與 lifecycleOwner 為 key
+    val cameraController = remember(context, lifecycleOwner) {
+        // 創建 CameraX 的相機控制器（Controller）
+        LifecycleCameraController(context).apply {
+            // 切換為前置鏡頭，後置鏡頭為 CameraSelector.DEFAULT_BACK_CAMERA
+            cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
+        }
+    }
+
+    // 使用 DisposableEffect 管理相機綁定與銷毀，防止記憶體洩漏
+    DisposableEffect(lifecycleOwner, cameraController) {
+        // 綁定生命週期：背景時自動暫停並釋放相機，回到前台自動重啟預覽
+        cameraController.bindToLifecycle(lifecycleOwner)
+
+        onDispose {
+            // 當 CameraPreview 離開 Compose UI 樹時，主動解除綁定與釋放資源
+            cameraController.unbind()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 透過 AndroidView 嵌入原生 PreviewView 顯示畫面
+        AndroidView(
+            factory = { ctx ->
+                PreviewView(ctx).apply {
+                    // 將控制器的畫面綁定到 View 上
+                    controller = cameraController
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+
+}
+
 
 
