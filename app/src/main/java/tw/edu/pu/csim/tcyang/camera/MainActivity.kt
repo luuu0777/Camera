@@ -41,6 +41,9 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
 import tw.edu.pu.csim.tcyang.camera.ui.theme.CameraTheme
 
 class MainActivity : ComponentActivity() {
@@ -158,6 +161,17 @@ fun CameraPermission(modifier: Modifier = Modifier) {
 @Composable
 fun CameraPreview() {
     val context = LocalContext.current
+    // 初始化 ML Kit 人臉檢測器 (啟用 classification 才會計算微笑機率)
+    val detector = remember {
+        val options = FaceDetectorOptions.Builder()
+            .setPerformanceMode(
+                FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+            .setClassificationMode(
+                FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
+            .build()
+        FaceDetection.getClient(options)
+    }
+
 
     // 取得當前 Composable 的生命週期擁有者
     // (Activity / Fragment / NavBackStackEntry)
@@ -178,8 +192,44 @@ fun CameraPreview() {
                 // 若寫入較耗時的演算法，建議改用 Executors.newSingleThreadExecutor() 在背景處理
                 ContextCompat.getMainExecutor(context)
             ) { imageProxy ->  //相機傳給你的影格資料包
-                msg = "解析度: ${imageProxy.width} x ${imageProxy.height}"
-                msg += "；旋轉角度： ${imageProxy.imageInfo.rotationDegrees}"
+                // 取出 Android 底層原生影像（ML Kit 辨識需要此格式）
+                val mediaImage = imageProxy.image
+
+                if (mediaImage != null) {
+                    // 影像有效：在此執行影像分析（如轉換為 InputImage 並交給 ML Kit）
+                    val image = InputImage.fromMediaImage(
+                        mediaImage,
+                        imageProxy.imageInfo.rotationDegrees
+                    )
+
+                    // 把打包好的 InputImage 交給偵測器進行分析
+                    detector.process(image)
+
+                        .addOnSuccessListener { faces ->  // 處理辨識成功結果
+                            val face = faces.firstOrNull()  // 只取出畫面中偵測到的第一張人臉
+                            if (face == null) {
+                                msg = "👤 未偵測到人臉"
+                            } else {
+                                val smileProb = face.smilingProbability ?: 0f  //微笑機率
+                                val smileProbPercent = (smileProb * 100).toInt()
+                                msg = if (smileProb > 0.7f) "😃 微笑中！ (${smileProbPercent}%)"
+                                else "😐 請微笑 (${smileProbPercent}%)"
+                            }
+
+
+                        }
+
+                        .addOnCompleteListener {
+                            // 成功或失敗都會執行，確保影格資源被釋放
+                            imageProxy.close()
+                        }
+
+
+
+                } else {
+                    // 影像無效：立即釋放影格資源，避免相機緩衝區塞滿導致畫面卡死
+                    imageProxy.close()
+                }
 
                 // CameraX 內部的圖片緩衝區（Buffer）空間有限（通常只有 1~2 幀）。
                 // 釋放這幀影像資源，才會再傳送新影格過來分析

@@ -74,5 +74,8 @@ dependencies {
     // 能直接在 Compose 的 AndroidView 中貼上預覽畫面
     implementation("androidx.camera:camera-view:$cameraxVersion")
 
+    // ML Kit 人臉檢測
+    implementation("com.google.mlkit:face-detection:16.1.7")
+
 
 }
